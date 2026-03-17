@@ -1,0 +1,68 @@
+
+    // Analytics - from analytics-service
+    runAnalytics: async (deviceId, analysisType = 'anomaly_detection', model = 'isolation_forest', startTime, endTime) => {
+        try {
+            const payload = {
+                device_id: deviceId,
+                analysis_type: analysisType,
+                model_name: model,
+                start_time: startTime,
+                end_time: endTime,
+                parameters: {}
+            };
+
+            console.log('[runAnalytics] Submitting job:', payload);
+            const response = await fetch(`${ANALYTICS_BASE}/api/v1/analytics/run`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(payload)
+            });
+
+            if (!response.ok) {
+                const error = await response.text();
+                throw new Error(error || `HTTP ${response.status}`);
+            }
+
+            const data = await response.json();
+            console.log('[runAnalytics] Job submitted:', data);
+            return { data };
+        } catch (error) {
+            console.error('Error running analytics:', error);
+            throw error;
+        }
+    },
+
+    getAnalyticsStatus: async (jobId) => {
+        try {
+            const data = await fetchApi(`${ANALYTICS_BASE}/api/v1/analytics/status/${jobId}`);
+            return { data };
+        } catch (error) {
+            console.error('Error fetching analytics status:', error);
+            return { data: { status: 'failed', message: error.message } };
+        }
+    },
+
+    getAnalyticsResults: async (jobId) => {
+        try {
+            const data = await fetchApi(`${ANALYTICS_BASE}/api/v1/analytics/results/${jobId}`);
+            return { data };
+        } catch (error) {
+            console.error('Error fetching analytics results:', error);
+            return { data: null };
+        }
+    },
+
+    getFormattedAnalyticsResults: async (jobId) => {
+        try {
+            const data = await fetchApi(`${ANALYTICS_BASE}/api/v1/analytics/formatted-results/${jobId}`);
+            return { data };
+        } catch (error) {
+            console.error('Error fetching formatted analytics results:', error);
+            return { data: null };
+        }
+    },
+
+    // Rules - from rule-engine-service
+    getRules: async () => {

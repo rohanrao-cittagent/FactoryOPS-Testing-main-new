@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>factoryops</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      // Inject environment variables for API endpoints (runtime configuration)
+      // When running in Docker container, use service names; otherwise use localhost
+      const isDockerContainer = typeof process !== 'undefined' && process.env?.NODE_ENV === 'docker';
+      const baseUrl = isDockerContainer ? '' : 'http://localhost';
+      
+      window.__ENV__ = {
+        VITE_DEVICE_SERVICE: `${baseUrl}:8000`,
+        VITE_DATA_SERVICE: `${baseUrl}:8081`,
+        VITE_RULE_ENGINE_SERVICE: `${baseUrl}:8002`,
+        VITE_ANALYTICS_SERVICE: `${baseUrl}:8003`,
+        VITE_REPORTING_SERVICE: `${baseUrl}:8085`
+      };
+    </script>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
