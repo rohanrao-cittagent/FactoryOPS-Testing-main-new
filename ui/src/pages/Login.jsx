@@ -4,9 +4,8 @@ import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, LogIn, Github, Chrome, Factory } from 'lucide-react';
 import './Auth.css';
 
-import { signInWithEmailAndPassword, signInWithPopup, GoogleAuthProvider, GithubAuthProvider } from 'firebase/auth';
-import { auth } from '../config/firebase';
 import { useToast } from '../components/Shared/Toast';
+import api from '../api/client';
 
 const Login = () => {
     const navigate = useNavigate();
@@ -20,107 +19,40 @@ const Login = () => {
         setIsLoading(true);
 
         try {
-            const userCredential = await signInWithEmailAndPassword(auth, email, password);
-            const user = userCredential.user;
-
-            // Store user info in localStorage
+            const data = await api.login({ email, password });
+            
+            // Store user info and token
             const userData = {
-                id: user.uid,
-                email: user.email,
-                name: user.displayName || user.email.split('@')[0],
-                role: 'User',
-                avatar: user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.email)}&background=random`,
-                idToken: await user.getIdToken()
+                id: data.user.id,
+                email: data.user.email,
+                name: data.user.name, 
+                role: data.user.role || 'User',
+                avatar: `https://ui-avatars.com/api/?name=${encodeURIComponent(data.user.name)}&background=random`
             };
             
             localStorage.setItem('factoryops_user', JSON.stringify(userData));
+            localStorage.setItem('factoryops_token', data.access_token);
+            
             showToast(`Welcome back, ${userData.name}!`, 'success');
 
-            // Delay navigation slightly to show toast
             setTimeout(() => {
                 navigate('/dashboard');
             }, 1000);
 
         } catch (error) {
             console.error('Login failed:', error);
-            let errorMessage = 'Invalid credentials';
-            
-            if (error.code === 'auth/user-not-found') {
-                errorMessage = 'No account found with this email';
-            } else if (error.code === 'auth/wrong-password') {
-                errorMessage = 'Incorrect password';
-            } else if (error.code === 'auth/invalid-email') {
-                errorMessage = 'Invalid email address';
-            } else if (error.code === 'auth/user-disabled') {
-                errorMessage = 'This account has been disabled';
-            } else if (error.code === 'auth/too-many-requests') {
-                errorMessage = 'Too many login attempts. Please try again later';
-            }
-            
-            showToast(errorMessage, 'error');
+            showToast('Invalid credentials or server error', 'error');
         } finally {
             setIsLoading(false);
         }
     };
 
-    const handleGoogleLogin = async () => {
-        setIsLoading(true);
-        try {
-            const provider = new GoogleAuthProvider();
-            const userCredential = await signInWithPopup(auth, provider);
-            const user = userCredential.user;
-
-            const userData = {
-                id: user.uid,
-                email: user.email,
-                name: user.displayName || user.email.split('@')[0],
-                role: 'User',
-                avatar: user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName)}&background=random`,
-                idToken: await user.getIdToken()
-            };
-            
-            localStorage.setItem('factoryops_user', JSON.stringify(userData));
-            showToast(`Welcome, ${userData.name}!`, 'success');
-
-            setTimeout(() => {
-                navigate('/dashboard');
-            }, 1000);
-        } catch (error) {
-            console.error('Google login failed:', error);
-            showToast('Google login failed. Please try again', 'error');
-        } finally {
-            setIsLoading(false);
-        }
+    const handleGoogleLogin = () => {
+        showToast('Social login is currently disabled', 'info');
     };
 
-    const handleGithubLogin = async () => {
-        setIsLoading(true);
-        try {
-            const provider = new GithubAuthProvider();
-            const userCredential = await signInWithPopup(auth, provider);
-            const user = userCredential.user;
-
-            const userData = {
-                id: user.uid,
-                email: user.email,
-                name: user.displayName || user.email.split('@')[0],
-                role: 'User',
-                avatar: user.photoURL || `https://ui-avatars.com/api/?name=${encodeURIComponent(user.displayName)}&background=random`,
-                idToken: await user.getIdToken()
-            };
-            
-            localStorage.setItem('factoryops_user', JSON.stringify(userData));
-            showToast(`Welcome, ${userData.name}!`, 'success');
-
-            setTimeout(() => {
-                navigate('/dashboard');
-            }, 1000);
-        } catch (error) {
-            console.error('GitHub login failed:', error);
-            showToast('GitHub login failed. Please try again', 'error');
-        } finally {
-            setIsLoading(false);
-        }
+    const handleGithubLogin = () => {
+        showToast('Social login is currently disabled', 'info');
     };
 
     return (

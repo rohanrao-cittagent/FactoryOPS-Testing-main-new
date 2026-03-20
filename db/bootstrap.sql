@@ -27,12 +27,17 @@ CREATE DATABASE IF NOT EXISTS energy_reporting_db
   CHARACTER SET utf8mb4
   COLLATE utf8mb4_unicode_ci;
 
+CREATE DATABASE IF NOT EXISTS energy_user_db
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
 -- 3️⃣ Grant privileges per database (least privilege model)
 GRANT ALL PRIVILEGES ON energy_device_db.* TO 'energy'@'%';
 GRANT ALL PRIVILEGES ON energy_rule_db.* TO 'energy'@'%';
 GRANT ALL PRIVILEGES ON energy_analytics_db.* TO 'energy'@'%';
 GRANT ALL PRIVILEGES ON energy_export_db.* TO 'energy'@'%';
 GRANT ALL PRIVILEGES ON energy_reporting_db.* TO 'energy'@'%';
+GRANT ALL PRIVILEGES ON energy_user_db.* TO 'energy'@'%';
 
 -- 4️⃣ Apply privilege changes
 FLUSH PRIVILEGES;

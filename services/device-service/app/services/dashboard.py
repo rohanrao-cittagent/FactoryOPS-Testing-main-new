@@ -69,14 +69,20 @@ class DashboardService:
         except Exception:
             return {}
 
-    async def get_dashboard_summary(self) -> Dict[str, Any]:
+    async def get_dashboard_summary(self, org_id: str) -> Dict[str, Any]:
         """Get full dashboard summary payload."""
         latest_health_bucket_subq = (
             select(
                 DevicePerformanceTrend.device_id.label("device_id"),
                 func.max(DevicePerformanceTrend.bucket_start_utc).label("latest_health_bucket"),
             )
-            .where(DevicePerformanceTrend.health_score.is_not(None))
+            .join(Device, Device.device_id == DevicePerformanceTrend.device_id)
+            .where(
+                and_(
+                    DevicePerformanceTrend.health_score.is_not(None),
+                    Device.tenant_id == org_id
+                )
+            )
             .group_by(DevicePerformanceTrend.device_id)
             .subquery()
         )
@@ -110,7 +116,12 @@ class DashboardService:
                 ParameterHealthConfig.device_id.label("device_id"),
                 func.count(ParameterHealthConfig.id).label("active_health_config_count"),
             )
-            .where(ParameterHealthConfig.is_active.is_(True))
+            .where(
+                and_(
+                    ParameterHealthConfig.is_active.is_(True),
+                    ParameterHealthConfig.tenant_id == org_id
+                )
+            )
             .group_by(ParameterHealthConfig.device_id)
             .subquery()
         )
@@ -128,7 +139,12 @@ class DashboardService:
             )
             .outerjoin(latest_trend_subq, latest_trend_subq.c.device_id == Device.device_id)
             .outerjoin(health_config_subq, health_config_subq.c.device_id == Device.device_id)
-            .where(Device.deleted_at.is_(None))
+            .where(
+                and_(
+                    Device.deleted_at.is_(None),
+                    Device.tenant_id == org_id
+                )
+            )
             .order_by(Device.device_name.asc())
         )
 

@@ -20,6 +20,7 @@ class WasteRepository:
         start_date,
         end_date,
         granularity: str,
+        tenant_id: Optional[str] = None,
     ) -> WasteAnalysisJob:
         job = WasteAnalysisJob(
             id=job_id,
@@ -29,6 +30,7 @@ class WasteRepository:
             start_date=start_date,
             end_date=end_date,
             granularity=granularity,
+            tenant_id=tenant_id,
             status="pending",
             progress_pct=0,
             stage="Queued",

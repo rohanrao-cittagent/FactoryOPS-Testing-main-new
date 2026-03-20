@@ -17,6 +17,7 @@ from src.schemas import (
 )
 from src.storage.minio_client import minio_client
 from src.tasks.waste_task import run_waste_analysis
+from src.utils.security import get_current_org_id  # Import JWT auth
 
 router = APIRouter(tags=["waste-analysis"])
 
@@ -54,6 +55,7 @@ async def run_analysis(
     request: WasteAnalysisRunRequest,
     background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
+    current_org_id: str = Depends(get_current_org_id),  # Extract org_id from JWT
 ):
     if request.start_date > request.end_date:
         raise HTTPException(status_code=400, detail={"error": "VALIDATION_ERROR", "message": "start_date must be <= end_date"})
@@ -85,6 +87,7 @@ async def run_analysis(
         start_date=request.start_date,
         end_date=request.end_date,
         granularity=request.granularity,
+        tenant_id=current_org_id,  # Pass org_id to job
     )
 
     background_tasks.add_task(
@@ -96,6 +99,7 @@ async def run_analysis(
             "start_date": request.start_date.isoformat(),
             "end_date": request.end_date.isoformat(),
             "granularity": request.granularity,
+            "tenant_id": current_org_id,  # Pass org_id to task
         },
     )
 

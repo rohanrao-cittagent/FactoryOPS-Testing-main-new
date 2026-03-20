@@ -294,6 +294,7 @@ services:
       - VITE_REPORTING_SERVICE=http://reporting-service:8085
       - VITE_COPILOT_SERVICE=http://copilot-service:8007
       - VITE_WASTE_SERVICE=http://waste-analysis-service:8087
+      - VITE_USER_SERVICE=http://user-service:8001
 
   copilot-service:
     build: ./services/copilot-service
@@ -323,6 +324,8 @@ services:
   waste-analysis-service:
     build: ./services/waste-analysis-service
     container_name: waste-analysis-service
+    volumes:
+      - ./services/waste-analysis-service:/app
     environment:
       - LOG_LEVEL=INFO
       - PORT=8087
@@ -364,6 +367,24 @@ services:
       - energy-net
     profiles:
       - demo
+
+  user-service:
+    build: ./services/user-service
+    container_name: user-service
+    volumes:
+      - ./services/user-service:/app
+    environment:
+      - DATABASE_URL=mysql+aiomysql://energy:energy@mysql:3306/energy_user_db
+      - ENVIRONMENT=development
+      - LOG_LEVEL=INFO
+      - SECRET_KEY=v3ry-s3cr3t-k3y-for-factory-ops-rbac-syst3m
+    ports:
+      - "8001:8001"
+    depends_on:
+      mysql:
+        condition: service_healthy
+    networks:
+      - energy-net
 
 networks:
   energy-net:

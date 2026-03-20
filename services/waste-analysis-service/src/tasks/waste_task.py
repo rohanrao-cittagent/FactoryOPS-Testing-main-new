@@ -14,6 +14,7 @@ from src.services import compute_device_waste, summarize_insights
 from src.services.influx_reader import influx_reader
 from src.services.remote_clients import device_client, tariff_cache
 from src.storage.minio_client import minio_client
+from src.utils.security import create_internal_token
 
 logger = logging.getLogger(__name__)
 
@@ -35,15 +36,15 @@ TELEMETRY_FIELDS = [
 ]
 
 
-async def _resolve_devices(scope: str, requested_ids: list[str] | None) -> list[dict]:
+async def _resolve_devices(scope: str, requested_ids: list[str] | None, token: str) -> list[dict]:
     if scope == "selected":
         out = []
         for device_id in requested_ids or []:
-            d = await device_client.get_device(device_id)
+            d = await device_client.get_device(device_id, token=token)
             if d:
                 out.append(d)
         return out
-    return await device_client.list_devices()
+    return await device_client.list_devices(token=token)
 
 
 def _duration_label(seconds: int) -> str:
@@ -64,15 +65,18 @@ async def _find_reporting_reference_kwh(
     selected_ids: list[str],
     start_date,
     end_date,
+    tenant_id: str,
+    token: str,
 ) -> float | None:
-    tenant_id = "default"
     target_scope = "ALL" if scope == "all" else (selected_ids[0] if len(selected_ids) == 1 else None)
     if target_scope is None:
         return None
     async with httpx.AsyncClient(timeout=12.0) as client:
+        headers = {"Authorization": f"Bearer {token}"}
         hist = await client.get(
             f"{settings.REPORTING_SERVICE_URL}/api/reports/history",
             params={"tenant_id": tenant_id, "limit": 50, "report_type": "consumption"},
+            headers=headers,
         )
         if hist.status_code != 200:
             return None
@@ -86,6 +90,7 @@ async def _find_reporting_reference_kwh(
             res = await client.get(
                 f"{settings.REPORTING_SERVICE_URL}/api/reports/{rid}/result",
                 params={"tenant_id": tenant_id},
+                headers=headers,
             )
             if res.status_code != 200:
                 continue
@@ -115,8 +120,10 @@ async def run_waste_analysis(job_id: str, params: dict) -> None:
             end_date = datetime.strptime(params["end_date"], "%Y-%m-%d").date()
             granularity = params.get("granularity", "daily")
             selected = params.get("device_ids") or []
+            tenant_id = params.get("tenant_id")  # ✅ Extract tenant_id from params
+            token = create_internal_token(tenant_id) if tenant_id else None
 
-            devices = await _resolve_devices(scope, selected)
+            devices = await _resolve_devices(scope, selected, token)
             if not devices:
                 await repo.update_job(
                     job_id,
@@ -138,9 +145,9 @@ async def run_waste_analysis(job_id: str, params: dict) -> None:
                 device_id = d.get("device_id")
                 if not device_id:
                     continue
-                threshold = await device_client.get_idle_config(device_id)
+                threshold = await device_client.get_idle_config(device_id, token=token)
                 threshold_by_device[device_id] = threshold
-                shifts_by_device[device_id] = await device_client.get_shift_config(device_id)
+                shifts_by_device[device_id] = await device_client.get_shift_config(device_id, token=token)
                 if threshold is None:
                     quality_failures.append(
                         {
@@ -176,7 +183,7 @@ async def run_waste_analysis(job_id: str, params: dict) -> None:
                 )
                 return
 
-            tariff = await tariff_cache.get()
+            tariff = await tariff_cache.get(token=token)
             await repo.update_job(job_id, progress_pct=10, stage="Fetching tariff configuration...")
 
             start_dt = datetime.combine(start_date, time.min)
@@ -300,7 +307,14 @@ async def run_waste_analysis(job_id: str, params: dict) -> None:
             }
 
             try:
-                ref_kwh = await _find_reporting_reference_kwh(scope, selected, start_date, end_date)
+                ref_kwh = await _find_reporting_reference_kwh(
+                    scope, 
+                    selected, 
+                    start_date, 
+                    end_date,
+                    tenant_id,
+                    token
+                )
                 if ref_kwh is not None:
                     tolerance = max(0.5, 0.01 * ref_kwh)
                     delta = abs(total_energy_kwh - ref_kwh)

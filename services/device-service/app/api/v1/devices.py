@@ -36,6 +36,7 @@ from app.schemas.device import (
     DashboardWidgetConfigResponse,
 )
 from app.services.device import DeviceService
+from app.utils.security import get_current_org_id
 import logging
 
 logger = logging.getLogger(__name__)
@@ -57,14 +58,14 @@ class IdleConfigRequest(BaseModel):
     response_model=dict,
 )
 async def get_all_devices_properties(
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     """Get properties for all devices."""
     from app.services.device_property import DevicePropertyService
     
     service = DevicePropertyService(db)
-    properties = await service.get_all_devices_properties(tenant_id)
+    properties = await service.get_all_devices_properties(org_id)
     
     all_props = set()
     for props in properties.values():
@@ -84,6 +85,7 @@ async def get_all_devices_properties(
 async def get_common_properties(
     request: dict,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     """Get common properties across selected devices."""
     from app.services.device_property import DevicePropertyService
@@ -106,12 +108,13 @@ async def get_common_properties(
 )
 async def get_dashboard_summary(
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DashboardSummaryResponse:
     """Get home dashboard aggregates across all devices."""
     from app.services.dashboard import DashboardService
 
     service = DashboardService(db)
-    summary = await service.get_dashboard_summary()
+    summary = await service.get_dashboard_summary(org_id)
     return DashboardSummaryResponse(**summary)
 
 
@@ -125,16 +128,15 @@ async def get_dashboard_summary(
 )
 async def get_device(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DeviceSingleResponse:
     """Get a device by ID.
     
     - **device_id**: Unique device identifier
-    - **tenant_id**: Optional tenant ID for multi-tenant filtering
     """
     service = DeviceService(db)
-    device = await service.get_device(device_id, tenant_id)
+    device = await service.get_device(device_id, org_id)
     
     if not device:
         logger.warning("Device not found", extra={"device_id": device_id})
@@ -161,16 +163,15 @@ async def get_device(
     },
 )
 async def list_devices(
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     device_type: Optional[str] = Query(None, description="Filter by device type"),
     status: Optional[str] = Query(None, description="Filter by device status"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DeviceListResponse:
     """List all devices with optional filtering and pagination.
     
-    - **tenant_id**: Optional tenant ID for multi-tenant filtering
     - **device_type**: Filter by device type (e.g., 'bulb', 'compressor')
     - **status**: Filter by status ('active', 'inactive', 'maintenance', 'error')
     - **page**: Page number (1-based)
@@ -178,7 +179,7 @@ async def list_devices(
     """
     service = DeviceService(db)
     devices, total = await service.list_devices(
-        tenant_id=tenant_id,
+        tenant_id=org_id,
         device_type=device_type,
         status=status,
         page=page,
@@ -209,6 +210,7 @@ async def list_devices(
 async def create_device(
     device_data: DeviceCreate,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DeviceSingleResponse:
     """Create a new device.
     
@@ -221,6 +223,9 @@ async def create_device(
     - **status**: Device status (default: 'active')
     """
     service = DeviceService(db)
+    
+    # Force the device to belong to the current organization
+    device_data.tenant_id = org_id
     
     try:
         device = await service.create_device(device_data)
@@ -258,8 +263,8 @@ async def create_device(
 async def update_device(
     device_id: str,
     device_data: DeviceUpdate,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DeviceSingleResponse:
     """Update an existing device.
     
@@ -274,7 +279,7 @@ async def update_device(
     - **status**: Updated status (optional)
     """
     service = DeviceService(db)
-    device = await service.update_device(device_id, device_data, tenant_id)
+    device = await service.update_device(device_id, device_data, org_id)
     
     if not device:
         raise HTTPException(
@@ -302,18 +307,17 @@ async def update_device(
 )
 async def delete_device(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     soft: bool = Query(True, description="Perform soft delete"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> None:
     """Delete a device.
     
     - **device_id**: Device identifier
-    - **tenant_id**: Optional tenant ID
     - **soft**: If True, marks device as deleted; if False, permanently removes
     """
     service = DeviceService(db)
-    deleted = await service.delete_device(device_id, tenant_id, soft=soft)
+    deleted = await service.delete_device(device_id, org_id, soft=soft)
     
     if not deleted:
         raise HTTPException(
@@ -348,15 +352,15 @@ async def delete_device(
 async def create_shift(
     device_id: str,
     shift_data: ShiftCreate,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ShiftSingleResponse:
     """Create a new shift for a device."""
     from app.services.shift import ShiftService, ShiftOverlapError
     
     shift_dict = shift_data.model_dump()
     shift_dict["device_id"] = device_id
-    shift_dict["tenant_id"] = tenant_id
+    shift_dict["tenant_id"] = org_id
     
     shift_create = ShiftCreate(**shift_dict)
     
@@ -391,14 +395,14 @@ async def create_shift(
 )
 async def list_shifts(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ShiftListResponse:
     """List all shifts for a device."""
     from app.services.shift import ShiftService
     
     service = ShiftService(db)
-    shifts = await service.get_shifts_by_device(device_id, tenant_id)
+    shifts = await service.get_shifts_by_device(device_id, org_id)
     
     return ShiftListResponse(data=shifts, total=len(shifts))
 
@@ -413,14 +417,14 @@ async def list_shifts(
 async def get_shift(
     device_id: str,
     shift_id: int,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ShiftSingleResponse:
     """Get a specific shift by ID."""
     from app.services.shift import ShiftService
     
     service = ShiftService(db)
-    shift = await service.get_shift(shift_id, device_id, tenant_id)
+    shift = await service.get_shift(shift_id, device_id, org_id)
     
     if not shift:
         raise HTTPException(
@@ -451,15 +455,15 @@ async def update_shift(
     device_id: str,
     shift_id: int,
     shift_data: ShiftUpdate,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ShiftSingleResponse:
     """Update an existing shift."""
     from app.services.shift import ShiftService, ShiftOverlapError
     
     service = ShiftService(db)
     try:
-        shift = await service.update_shift(shift_id, device_id, tenant_id, shift_data)
+        shift = await service.update_shift(shift_id, device_id, org_id, shift_data)
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -502,14 +506,14 @@ async def update_shift(
 async def delete_shift(
     device_id: str,
     shift_id: int,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ShiftDeleteResponse:
     """Delete a shift."""
     from app.services.shift import ShiftService
     
     service = ShiftService(db)
-    success = await service.delete_shift(shift_id, device_id, tenant_id)
+    success = await service.delete_shift(shift_id, device_id, org_id)
     
     if not success:
         raise HTTPException(
@@ -540,14 +544,14 @@ async def delete_shift(
 )
 async def get_uptime(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> UptimeResponse:
     """Calculate uptime for a device based on configured shifts."""
     from app.services.shift import ShiftService
     
     service = ShiftService(db)
-    uptime = await service.calculate_uptime(device_id, tenant_id)
+    uptime = await service.calculate_uptime(device_id, org_id)
     
     return UptimeResponse(**uptime)
 
@@ -561,11 +565,21 @@ async def get_performance_trends(
     metric: str = Query("health", pattern="^(health|uptime)$"),
     range: str = Query("24h", pattern="^(30m|1h|6h|24h|7d|30d)$"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> PerformanceTrendResponse:
     """Get materialized performance trends for a device."""
     from app.services.performance_trends import PerformanceTrendService
 
     service = PerformanceTrendService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+    
     result = await service.get_trends(device_id=device_id, metric=metric, range_key=range)
 
     return PerformanceTrendResponse(**result)
@@ -587,15 +601,15 @@ async def get_performance_trends(
 async def create_health_config(
     device_id: str,
     config_data: ParameterHealthConfigCreate,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ParameterHealthConfigSingleResponse:
     """Create a new health configuration for a device parameter."""
     from app.services.health_config import HealthConfigService
     
     config_dict = config_data.model_dump()
     config_dict["device_id"] = device_id
-    config_dict["tenant_id"] = tenant_id
+    config_dict["tenant_id"] = org_id
     
     config_create = ParameterHealthConfigCreate(**config_dict)
     
@@ -614,14 +628,14 @@ async def create_health_config(
 )
 async def list_health_configs(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ParameterHealthConfigListResponse:
     """List all health configurations for a device."""
     from app.services.health_config import HealthConfigService
     
     service = HealthConfigService(db)
-    configs = await service.get_health_configs_by_device(device_id, tenant_id)
+    configs = await service.get_health_configs_by_device(device_id, org_id)
     
     return ParameterHealthConfigListResponse(data=configs, total=len(configs))
 
@@ -635,14 +649,14 @@ async def list_health_configs(
 )
 async def validate_health_weights(
     device_id: str,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> WeightValidationResponse:
     """Validate that all health parameter weights sum to 100%."""
     from app.services.health_config import HealthConfigService
 
     service = HealthConfigService(db)
-    validation = await service.validate_weights(device_id, tenant_id)
+    validation = await service.validate_weights(device_id, org_id)
 
     return WeightValidationResponse(**validation)
 
@@ -657,14 +671,14 @@ async def validate_health_weights(
 async def get_health_config(
     device_id: str,
     config_id: int,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ParameterHealthConfigSingleResponse:
     """Get a specific health configuration by ID."""
     from app.services.health_config import HealthConfigService
     
     service = HealthConfigService(db)
-    config = await service.get_health_config(config_id, device_id, tenant_id)
+    config = await service.get_health_config(config_id, device_id, org_id)
     
     if not config:
         raise HTTPException(
@@ -693,14 +707,14 @@ async def update_health_config(
     device_id: str,
     config_id: int,
     config_data: ParameterHealthConfigUpdate,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ParameterHealthConfigSingleResponse:
     """Update an existing health configuration."""
     from app.services.health_config import HealthConfigService
     
     service = HealthConfigService(db)
-    config = await service.update_health_config(config_id, device_id, tenant_id, config_data)
+    config = await service.update_health_config(config_id, device_id, org_id, config_data)
     
     if not config:
         raise HTTPException(
@@ -728,14 +742,14 @@ async def update_health_config(
 async def delete_health_config(
     device_id: str,
     config_id: int,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     """Delete a health configuration."""
     from app.services.health_config import HealthConfigService
     
     service = HealthConfigService(db)
-    success = await service.delete_health_config(config_id, device_id, tenant_id)
+    success = await service.delete_health_config(config_id, device_id, org_id)
     
     if not success:
         raise HTTPException(
@@ -769,8 +783,8 @@ async def delete_health_config(
 async def bulk_create_health_configs(
     device_id: str,
     configs: list[ParameterHealthConfigCreate],
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> ParameterHealthConfigListResponse:
     """Bulk create or update health configurations for a device."""
     from app.services.health_config import HealthConfigService
@@ -778,10 +792,10 @@ async def bulk_create_health_configs(
     config_dicts = [c.model_dump() for c in configs]
     for config_dict in config_dicts:
         config_dict["device_id"] = device_id
-        config_dict["tenant_id"] = tenant_id
+        config_dict["tenant_id"] = org_id
     
     service = HealthConfigService(db)
-    result = await service.bulk_create_or_update(device_id, tenant_id, config_dicts)
+    result = await service.bulk_create_or_update(device_id, org_id, config_dicts)
     
     return ParameterHealthConfigListResponse(data=result, total=len(result))
 
@@ -800,8 +814,8 @@ async def bulk_create_health_configs(
 async def calculate_health_score(
     device_id: str,
     telemetry: TelemetryValues,
-    tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> HealthScoreResponse:
     """Calculate device health score based on current telemetry values.
     
@@ -816,7 +830,7 @@ async def calculate_health_score(
         device_id,
         telemetry.values,
         telemetry.machine_state or "RUNNING",
-        tenant_id
+        org_id
     )
     
     return HealthScoreResponse(**result)
@@ -834,6 +848,7 @@ async def get_device_properties(
     device_id: str,
     numeric_only: bool = Query(True, description="Only return numeric properties"),
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> list:
     """Get all properties for a specific device."""
     from app.services.device_property import DevicePropertyService
@@ -901,11 +916,22 @@ async def sync_device_properties(
 async def get_dashboard_widgets(
     device_id: str,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DashboardWidgetConfigResponse:
     """Get dashboard widget visibility configuration for a device."""
     from app.services.device_property import DevicePropertyService
+    from app.services.device import DeviceService # Added for device ownership check
 
     service = DevicePropertyService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.get_dashboard_widget_config(device_id)
         logger.info(
@@ -937,11 +963,21 @@ async def update_dashboard_widgets(
     device_id: str,
     payload: DashboardWidgetConfigUpdateRequest,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> DashboardWidgetConfigResponse:
     """Replace dashboard widget visibility configuration for a device."""
     from app.services.device_property import DevicePropertyService
 
     service = DevicePropertyService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.replace_dashboard_widget_config(
             device_id=device_id,
@@ -1011,10 +1047,20 @@ async def device_heartbeat(
 async def get_idle_config(
     device_id: str,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     from app.services.idle_running import IdleRunningService
 
     service = IdleRunningService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.get_idle_config(device_id)
         return {"success": True, **data}
@@ -1037,10 +1083,20 @@ async def set_idle_config(
     device_id: str,
     payload: IdleConfigRequest,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     from app.services.idle_running import IdleRunningService
 
     service = IdleRunningService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.set_idle_config(device_id, payload.idle_current_threshold)
         return {"success": True, **data}
@@ -1059,10 +1115,20 @@ async def set_idle_config(
 async def get_current_state(
     device_id: str,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     from app.services.idle_running import IdleRunningService
 
     service = IdleRunningService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.get_current_state(device_id)
         return {"success": True, **data}
@@ -1081,10 +1147,20 @@ async def get_current_state(
 async def get_idle_stats(
     device_id: str,
     db: AsyncSession = Depends(get_db),
+    org_id: str = Depends(get_current_org_id),
 ) -> dict:
     from app.services.idle_running import IdleRunningService
 
     service = IdleRunningService(db)
+    # Verify device ownership
+    device_service = DeviceService(db)
+    device = await device_service.get_device(device_id, org_id)
+    if not device:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": f"Device '{device_id}' not found for your organization"},
+        )
+
     try:
         data = await service.get_idle_stats(device_id)
         return {"success": True, **data}

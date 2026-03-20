@@ -24,6 +24,7 @@ from app.schemas.rule import (
 from app.services.rule import RuleService
 from app.services.evaluator import RuleEvaluator
 from app.notifications.adapter import notification_adapter
+from app.utils.security import get_current_org_id  # NEW: Import JWT auth
 import logging
 
 logger = logging.getLogger(__name__)
@@ -78,17 +79,21 @@ async def get_rule(
 )
 async def list_rules(
     tenant_id: Optional[str] = Query(None, description="Tenant ID for multi-tenancy"),
-    status: Optional[RuleStatus] = Query(None, description="Filter by rule status"),
+    status_filter: Optional[RuleStatus] = Query(None, description="Filter by rule status", alias="status"),
     device_id: Optional[str] = Query(None, description="Filter by device ID"),
     page: int = Query(1, ge=1, description="Page number"),
     page_size: int = Query(20, ge=1, le=100, description="Items per page"),
+    current_org_id: str = Depends(get_current_org_id),  # Extract org_id from JWT
     db: AsyncSession = Depends(get_db),
 ) -> RuleListResponse:
     """List all rules with optional filtering and pagination."""
+    # Use org_id from JWT token if tenant_id not provided
+    effective_tenant_id = tenant_id or current_org_id
+    
     service = RuleService(db)
     rules, total = await service.list_rules(
-        tenant_id=tenant_id,
-        status=status,
+        tenant_id=effective_tenant_id,
+        status=status_filter,
         device_id=device_id,
         page=page,
         page_size=page_size,

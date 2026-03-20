@@ -25,6 +25,10 @@ class Settings(BaseSettings):
     # API
     API_PREFIX: str = "/api/v1"
 
+    # JWT Security
+    SECRET_KEY: str = "v3ry-s3cr3t-k3y-for-factory-ops-rbac-syst3m"
+    ALGORITHM: str = "HS256"
+
     # Service integration
     DATA_SERVICE_BASE_URL: str = "http://data-service:8081"
     RULE_ENGINE_SERVICE_BASE_URL: str = "http://rule-engine-service:8002"

@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # API
     API_PREFIX: str = "/api/v1"
     
+    # JWT Authentication (for multi-tenancy)
+    SECRET_KEY: str = "v3ry-s3cr3t-k3y-for-factory-ops-rbac-syst3m"  # Must match user-service
+    ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
+    
     # Logging
     LOG_LEVEL: str = "INFO"
     LOG_FORMAT: str = "json"

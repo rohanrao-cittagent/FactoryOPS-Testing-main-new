@@ -2,9 +2,8 @@ import React, { useState } from 'react';
 import { motion } from 'framer-motion';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User, Building, UserPlus, Github, Chrome, Factory } from 'lucide-react';
-import { createUserWithEmailAndPassword, updateProfile, signInWithPopup, GoogleAuthProvider, GithubAuthProvider } from 'firebase/auth';
-import { auth } from '../config/firebase';
 import { useToast } from '../components/Shared/Toast';
+import api from '../api/client';
 
 const Signup = () => {
     const navigate = useNavigate();
@@ -12,8 +11,8 @@ const Signup = () => {
     const { showToast, ToastContainer } = useToast();
     const [formData, setFormData] = useState({
         name: '',
-        org: '',
-        role: 'Worker', // Default
+        org: '', // Empty by default - user enters their company name
+        role: 'Worker', 
         email: '',
         password: ''
     });
@@ -30,14 +29,12 @@ const Signup = () => {
         setIsLoading(true);
 
         try {
-            // Create Firebase user
-            const userCredential = await createUserWithEmailAndPassword(auth, formData.email, formData.password);
-            const user = userCredential.user;
-
-            // Update profile with display name
-            await updateProfile(user, {
-                displayName: formData.name,
-                photoURL: `https://ui-avatars.com/api/?name=${encodeURIComponent(formData.name)}&background=random`
+            await api.register({
+                email: formData.email,
+                password: formData.password,
+                name: formData.name,
+                org_id: formData.org,
+                role: formData.role
             });
 
             showToast('Account created successfully! Redirecting to login...', 'success');
@@ -48,74 +45,18 @@ const Signup = () => {
 
         } catch (error) {
             console.error("Signup error:", error);
-            let errorMessage = 'Failed to create account';
-            
-            if (error.code === 'auth/email-already-in-use') {
-                errorMessage = 'An account with this email already exists';
-            } else if (error.code === 'auth/weak-password') {
-                errorMessage = 'Password should be at least 6 characters';
-            } else if (error.code === 'auth/invalid-email') {
-                errorMessage = 'Invalid email address';
-            }
-            
-            showToast(errorMessage, 'error');
+            showToast('Failed to create account. Check if organization exists or email is taken.', 'error');
         } finally {
             setIsLoading(false);
         }
     };
 
-    const handleGoogleSignup = async () => {
-        setIsLoading(true);
-        try {
-            const provider = new GoogleAuthProvider();
-            const userCredential = await signInWithPopup(auth, provider);
-            const user = userCredential.user;
-
-            // Update profile with organization and role if not already set
-            if (!user.displayName) {
-                await updateProfile(user, {
-                    displayName: formData.name || user.email.split('@')[0]
-                });
-            }
-
-            showToast('Account created successfully!', 'success');
-
-            setTimeout(() => {
-                navigate('/dashboard');
-            }, 1000);
-        } catch (error) {
-            console.error('Google signup failed:', error);
-            showToast('Google signup failed. Please try again', 'error');
-        } finally {
-            setIsLoading(false);
-        }
+    const handleGoogleSignup = () => {
+        showToast('Social signup is currently disabled', 'info');
     };
 
-    const handleGithubSignup = async () => {
-        setIsLoading(true);
-        try {
-            const provider = new GithubAuthProvider();
-            const userCredential = await signInWithPopup(auth, provider);
-            const user = userCredential.user;
-
-            // Update profile with organization and role if not already set
-            if (!user.displayName) {
-                await updateProfile(user, {
-                    displayName: formData.name || user.email.split('@')[0]
-                });
-            }
-
-            showToast('Account created successfully!', 'success');
-
-            setTimeout(() => {
-                navigate('/dashboard');
-            }, 1000);
-        } catch (error) {
-            console.error('GitHub signup failed:', error);
-            showToast('GitHub signup failed. Please try again', 'error');
-        } finally {
-            setIsLoading(false);
-        }
+    const handleGithubSignup = () => {
+        showToast('Social signup is currently disabled', 'info');
     };
 
     return (
@@ -178,7 +119,7 @@ const Signup = () => {
                                     type="text"
                                     name="org"
                                     className="auth-input"
-                                    placeholder="Tech Manufacturing Inc."
+                                    placeholder="Enter your company name (e.g., Tech Manufacturing Inc.)"
                                     value={formData.org}
                                     onChange={handleChange}
                                     required

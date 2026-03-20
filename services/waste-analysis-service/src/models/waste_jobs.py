@@ -58,6 +58,7 @@ class WasteAnalysisJob(Base):
     download_url = Column(String(500), nullable=True)
     tariff_rate_used = Column(Float, nullable=True)
     currency = Column(String(10), nullable=True)
+    tenant_id = Column(String(36), nullable=True, index=True)
     error_code = Column(String(64), nullable=True)
     error_message = Column(Text, nullable=True)
     created_at = Column(DateTime, nullable=False, default=datetime.utcnow)

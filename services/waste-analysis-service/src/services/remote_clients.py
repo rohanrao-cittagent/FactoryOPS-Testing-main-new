@@ -25,14 +25,18 @@ class TariffCache:
         self._snapshot: Optional[TariffSnapshot] = None
         self._expires_at: float = 0.0
 
-    async def get(self) -> TariffSnapshot:
+    async def get(self, token: Optional[str] = None) -> TariffSnapshot:
         now = time.time()
         if self._snapshot and now < self._expires_at:
             return self._snapshot
 
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         try:
             async with httpx.AsyncClient(timeout=10.0) as client:
-                resp = await client.get(f"{settings.REPORTING_SERVICE_URL}/api/v1/settings/tariff")
+                resp = await client.get(
+                    f"{settings.REPORTING_SERVICE_URL}/api/v1/settings/tariff",
+                    headers=headers
+                )
                 if resp.status_code != 200:
                     raise RuntimeError(f"tariff status={resp.status_code}")
                 payload = resp.json()
@@ -60,17 +64,25 @@ class TariffCache:
 
 
 class DeviceClient:
-    async def list_devices(self) -> list[dict[str, Any]]:
+    async def list_devices(self, token: Optional[str] = None) -> list[dict[str, Any]]:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with httpx.AsyncClient(timeout=30.0) as client:
-            resp = await client.get(f"{settings.DEVICE_SERVICE_URL}/api/v1/devices")
+            resp = await client.get(
+                f"{settings.DEVICE_SERVICE_URL}/api/v1/devices",
+                headers=headers
+            )
             if resp.status_code != 200:
                 return []
             payload = resp.json()
             return payload if isinstance(payload, list) else payload.get("data", [])
 
-    async def get_device(self, device_id: str) -> Optional[dict[str, Any]]:
+    async def get_device(self, device_id: str, token: Optional[str] = None) -> Optional[dict[str, Any]]:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}")
+            resp = await client.get(
+                f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}",
+                headers=headers
+            )
             if resp.status_code != 200:
                 return None
             payload = resp.json()
@@ -78,17 +90,25 @@ class DeviceClient:
                 return payload.get("data", payload)
             return None
 
-    async def get_shift_config(self, device_id: str) -> list[dict[str, Any]]:
+    async def get_shift_config(self, device_id: str, token: Optional[str] = None) -> list[dict[str, Any]]:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}/shifts")
+            resp = await client.get(
+                f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}/shifts",
+                headers=headers
+            )
             if resp.status_code != 200:
                 return []
             payload = resp.json()
             return payload.get("data", []) if isinstance(payload, dict) else []
 
-    async def get_idle_config(self, device_id: str) -> Optional[float]:
+    async def get_idle_config(self, device_id: str, token: Optional[str] = None) -> Optional[float]:
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with httpx.AsyncClient(timeout=15.0) as client:
-            resp = await client.get(f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}/idle-config")
+            resp = await client.get(
+                f"{settings.DEVICE_SERVICE_URL}/api/v1/devices/{device_id}/idle-config",
+                headers=headers
+            )
             if resp.status_code != 200:
                 return None
             payload = resp.json()

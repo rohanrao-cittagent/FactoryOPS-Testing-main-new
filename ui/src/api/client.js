@@ -1,10 +1,13 @@
 const getBaseUrl = (port) => {
-    const hostname = typeof window !== 'undefined' ? window.location.hostname : 'localhost';
+    const hostname = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1';
     // If the frontend is hosted on Vercel, we need to point to the actual backend IP in AWS.
     if (hostname.includes('vercel.app')) {
         return `http://54.160.130.103:${port}`;
     }
-    // Otherwise, assume the backend is running on the same host (e.g., local development or accessed via IP directly)
+    // Force use 127.0.0.1 instead of localhost to avoid Windows DNS/IPv6 issues with Docker Desktop
+    if (hostname === 'localhost') {
+        return `http://127.0.0.1:${port}`;
+    }
     return `http://${hostname}:${port}`;
 };
 
@@ -15,15 +18,21 @@ const ANALYTICS_BASE = getBaseUrl(8003);
 const REPORTING_BASE = getBaseUrl(8085);
 const WASTE_BASE = getBaseUrl(8087);
 const COPILOT_BASE = getBaseUrl(8007);
+const USER_SERVICE_BASE = getBaseUrl(8001);
 const delay = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 async function fetchApi(url, options = {}) {
     console.log(`[fetchApi] Requesting: ${url}`);
+    
+    // Get auth token from localStorage if available
+    const token = localStorage.getItem('factoryops_token');
+    
     try {
         const response = await fetch(url, {
             ...options,
             headers: {
-                'Content-Type': 'application/json',
+                ...(options.body ? { 'Content-Type': 'application/json' } : {}),
+                ...(token ? { 'Authorization': `Bearer ${token}` } : {}),
                 ...options.headers,
             },
         });
@@ -195,7 +204,19 @@ export const api = {
     // Rules - from rule-engine-service
     getRules: async () => {
         try {
-            const data = await fetchApi(`${RULE_ENGINE_BASE}/api/v1/rules`);
+            // Get current user's org_id for multi-tenancy filtering
+            const user = localStorage.getItem('factoryops_user');
+            let url = `${RULE_ENGINE_BASE}/api/v1/rules`;
+            
+            if (user) {
+                const userData = JSON.parse(user);
+                const orgId = userData.org_id;
+                if (orgId) {
+                    url += `?tenant_id=${orgId}`;
+                }
+            }
+            
+            const data = await fetchApi(url);
             const rules = data.data || [];
             return {
                 data: rules.map(r => ({
@@ -418,12 +439,12 @@ export const api = {
         }
     },
 
-    // Users - from device-service
+    // Users - from user-service
     getUsers: async () => {
         try {
-            const data = await fetchApi(`${DEVICE_SERVICE_BASE}/api/v1/users`);
+            const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/users`);
             return {
-                data: data.data || []
+                data: data || []
             };
         } catch (error) {
             console.error('Error fetching users:', error);
@@ -431,24 +452,36 @@ export const api = {
         }
     },
 
-    // Authentication - Firebase-based
+    // Authentication - SQL-based
     login: async (credentials) => {
-        // This is now handled by Firebase in Login.jsx
-        // Kept for backward compatibility if needed
-        throw new Error('Use Firebase signInWithEmailAndPassword instead');
+        try {
+            const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/auth/login`, {
+                method: 'POST',
+                body: JSON.stringify(credentials)
+            });
+            return data;
+        } catch (error) {
+            console.error('Login failed:', error);
+            throw error;
+        }
     },
 
     register: async (userData) => {
-        // This is now handled by Firebase in Signup.jsx
-        // Kept for backward compatibility if needed
-        throw new Error('Use Firebase createUserWithEmailAndPassword instead');
+        try {
+            const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/auth/signup`, {
+                method: 'POST',
+                body: JSON.stringify(userData)
+            });
+            return data;
+        } catch (error) {
+            console.error('Registration failed:', error);
+            throw error;
+        }
     },
 
     logout: async () => {
-        const { signOut } = await import('firebase/auth');
-        const { auth } = await import('../config/firebase.js');
-        await signOut(auth);
         localStorage.removeItem('factoryops_user');
+        localStorage.removeItem('factoryops_token');
         return { success: true };
     },
 
@@ -511,8 +544,19 @@ export const api = {
     // Reporting - from reporting-service
     getReports: async () => {
         try {
-            // Using /api/reports/history as defined in reporting-service
-            const data = await fetchApi(`${REPORTING_BASE}/api/reports/history?tenant_id=default`);
+            // Get current user's org_id for multi-tenancy filtering
+            const user = localStorage.getItem('factoryops_user');
+            let url = `${REPORTING_BASE}/api/reports/history`;
+            
+            if (user) {
+                const userData = JSON.parse(user);
+                const orgId = userData.org_id;
+                if (orgId) {
+                    url += `?tenant_id=${orgId}`;
+                }
+            }
+            
+            const data = await fetchApi(url);
             return data;
         } catch (error) {
             console.error('Error fetching reports:', error);
@@ -522,12 +566,16 @@ export const api = {
 
     generateReport: async (reportConfig) => {
         try {
+            // Get current user's org_id for multi-tenancy
+            const user = localStorage.getItem('factoryops_user');
+            const orgId = user ? JSON.parse(user).org_id : 'default';
+            
             // Using /api/reports/energy/consumption for energy reports
             const data = await fetchApi(`${REPORTING_BASE}/api/reports/energy/consumption`, {
                 method: 'POST',
                 body: JSON.stringify({
                     ...reportConfig,
-                    tenant_id: reportConfig.tenant_id || 'default',
+                    tenant_id: reportConfig.tenant_id || orgId,
                     report_name: reportConfig.report_name || `Report_${new Date().getTime()}`
                 })
             });
@@ -540,7 +588,9 @@ export const api = {
 
     getReportStatus: async (reportId) => {
         try {
-            const data = await fetchApi(`${REPORTING_BASE}/api/reports/${reportId}/status?tenant_id=default`);
+            const user = localStorage.getItem('factoryops_user');
+            const orgId = user ? JSON.parse(user).org_id : 'default';
+            const data = await fetchApi(`${REPORTING_BASE}/api/reports/${reportId}/status?tenant_id=${orgId}`);
             return data;
         } catch (error) {
             console.error('Error fetching report status:', error);
@@ -550,7 +600,9 @@ export const api = {
 
     downloadReport: async (reportId) => {
         try {
-            const url = `${REPORTING_BASE}/api/reports/${reportId}/download?tenant_id=default`;
+            const user = localStorage.getItem('factoryops_user');
+            const orgId = user ? JSON.parse(user).org_id : 'default';
+            const url = `${REPORTING_BASE}/api/reports/${reportId}/download?tenant_id=${orgId}`;
             const response = await fetch(url);
             
             if (!response.ok) {
@@ -576,7 +628,9 @@ export const api = {
 
     getReportResult: async (reportId) => {
         try {
-            const data = await fetchApi(`${REPORTING_BASE}/api/reports/${reportId}/result?tenant_id=default`);
+            const user = localStorage.getItem('factoryops_user');
+            const orgId = user ? JSON.parse(user).org_id : 'default';
+            const data = await fetchApi(`${REPORTING_BASE}/api/reports/${reportId}/result?tenant_id=${orgId}`);
             return data;
         } catch (error) {
             console.error('Error fetching report result:', error);
@@ -586,26 +640,43 @@ export const api = {
 
     // Waste Analysis API
     async getWasteReports() {
-        return fetchApi(`${WASTE_BASE}/api/v1/waste/analysis/history`);
+        const user = localStorage.getItem('factoryops_user');
+        const orgId = user ? JSON.parse(user).org_id : null;
+        const url = orgId ? `${WASTE_BASE}/api/v1/waste/analysis/history?tenant_id=${orgId}` : `${WASTE_BASE}/api/v1/waste/analysis/history`;
+        return fetchApi(url);
     },
 
     async runWasteAnalysis(config) {
+        const user = localStorage.getItem('factoryops_user');
+        const orgId = user ? JSON.parse(user).org_id : null;
         return fetchApi(`${WASTE_BASE}/api/v1/waste/analysis/run`, {
             method: 'POST',
-            body: JSON.stringify(config)
+            body: JSON.stringify({
+                ...config,
+                tenant_id: config.tenant_id || orgId
+            })
         });
     },
 
     async getWasteAnalysisStatus(jobId) {
-        return fetchApi(`${WASTE_BASE}/api/v1/waste/analysis/${jobId}/status`);
+        const user = localStorage.getItem('factoryops_user');
+        const orgId = user ? JSON.parse(user).org_id : null;
+        const url = orgId ? `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/status?tenant_id=${orgId}` : `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/status`;
+        return fetchApi(url);
     },
 
     async getWasteResult(jobId) {
-        return fetchApi(`${WASTE_BASE}/api/v1/waste/analysis/${jobId}/result`);
+        const user = localStorage.getItem('factoryops_user');
+        const orgId = user ? JSON.parse(user).org_id : null;
+        const url = orgId ? `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/result?tenant_id=${orgId}` : `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/result`;
+        return fetchApi(url);
     },
 
     async downloadWasteReport(jobId) {
-        const response = await fetchApi(`${WASTE_BASE}/api/v1/waste/analysis/${jobId}/download`);
+        const user = localStorage.getItem('factoryops_user');
+        const orgId = user ? JSON.parse(user).org_id : null;
+        const url = orgId ? `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/download?tenant_id=${orgId}` : `${WASTE_BASE}/api/v1/waste/analysis/${jobId}/download`;
+        const response = await fetchApi(url);
         if (response.download_url) {
             window.open(response.download_url, '_blank');
         }
@@ -755,130 +826,45 @@ export const api = {
         }
     },
 
-    // Firebase Users - fetch authenticated users from Firebase and Firestore
-    getFirebaseUsers: async () => {
+    // Auth & Users - Custom SQL Service
+    login: async (credentials) => {
+        const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/auth/login`, {
+            method: 'POST',
+            body: JSON.stringify(credentials)
+        });
+        return data;
+    },
+
+    register: async (userData) => {
+        const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/auth/signup`, {
+            method: 'POST',
+            body: JSON.stringify(userData)
+        });
+        return data;
+    },
+
+    getUsers: async () => {
         try {
-            const { auth, db } = await import('../config/firebase.js');
-            const { collection, getDocs, orderBy, query } = await import('firebase/firestore');
-
-            // Fetch user roles and metadata from Firestore
-            const usersQuery = query(collection(db, 'users'), orderBy('createdAt', 'desc'));
-            const querySnapshot = await getDocs(usersQuery);
-
-            const users = [];
-            querySnapshot.forEach((doc) => {
-                const data = doc.data();
-                users.push({
-                    id: doc.id,
-                    uid: doc.id,
-                    email: data.email,
-                    name: data.name || data.displayName || 'Unknown',
-                    role: data.role || 'Operator',
-                    status: data.status || 'Active',
-                    lastActive: data.lastActive || 'Never',
-                    createdAt: data.createdAt,
-                    photoURL: data.photoURL
-                });
-            });
-
-            return { data: users };
+            const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/users`);
+            return data;
         } catch (error) {
-            console.error('Error fetching Firebase users:', error);
-            // Fallback: return empty array if Firestore not available
+            console.error('Error fetching users:', error);
             return { data: [] };
         }
     },
 
-    // Get current authenticated user from Firebase
     getCurrentUser: async () => {
-        try {
-            const { auth } = await import('../config/firebase.js');
-            const { currentUser } = auth;
-
-            if (!currentUser) {
-                return { data: null };
-            }
-
-            // Try to get additional user data from Firestore
-            const { db } = await import('../config/firebase.js');
-            const { doc, getDoc } = await import('firebase/firestore');
-
-            const userDocRef = doc(db, 'users', currentUser.uid);
-            const userDocSnap = await getDoc(userDocRef);
-
-            const firestoreData = userDocSnap.exists() ? userDocSnap.data() : {};
-
-            return {
-                data: {
-                    id: currentUser.uid,
-                    uid: currentUser.uid,
-                    email: currentUser.email,
-                    name: firestoreData.name || currentUser.displayName || currentUser.email.split('@')[0],
-                    role: firestoreData.role || 'Operator',
-                    status: firestoreData.status || 'Active',
-                    lastActive: firestoreData.lastActive || 'Now',
-                    photoURL: currentUser.photoURL || firestoreData.photoURL,
-                    createdAt: firestoreData.createdAt || currentUser.metadata?.creationTime
-                }
-            };
-        } catch (error) {
-            console.error('Error fetching current user:', error);
-            return { data: null };
-        }
+        const user = localStorage.getItem('factoryops_user');
+        return { data: user ? JSON.parse(user) : null };
     },
 
-    // Create user with role in Firestore
-    createUserWithRole: async (userData) => {
-        try {
-            const { auth, db } = await import('../config/firebase.js');
-            const { createUserWithEmailAndPassword, updateProfile } = await import('firebase/auth');
-            const { doc, setDoc, serverTimestamp } = await import('firebase/firestore');
-
-            // Create auth user
-            const userCredential = await createUserWithEmailAndPassword(auth, userData.email, userData.password || 'DefaultPassword123!');
-            const authUser = userCredential.user;
-
-            // Update profile
-            await updateProfile(authUser, {
-                displayName: userData.name
-            });
-
-            // Store user data in Firestore with role
-            await setDoc(doc(db, 'users', authUser.uid), {
-                uid: authUser.uid,
-                email: userData.email,
-                name: userData.name,
-                role: userData.role || 'Operator',
-                status: 'Active',
-                createdAt: serverTimestamp(),
-                lastActive: serverTimestamp(),
-                photoURL: userData.photoURL || null
-            });
-
-            return {
-                data: {
-                    id: authUser.uid,
-                    email: authUser.email,
-                    name: userData.name,
-                    role: userData.role || 'Operator'
-                }
-            };
-        } catch (error) {
-            console.error('Error creating user:', error);
-            throw error;
-        }
-    },
-
-    // Update user role
+    // User Role Management - Moved to SQL
     updateUserRole: async (userId, role) => {
         try {
-            const { db } = await import('../config/firebase.js');
-            const { doc, updateDoc } = await import('firebase/firestore');
-
-            await updateDoc(doc(db, 'users', userId), {
-                role: role
+            const data = await fetchApi(`${USER_SERVICE_BASE}/api/v1/users/${userId}/role`, {
+                method: 'PUT',
+                body: JSON.stringify({ role })
             });
-
             return { data: { success: true } };
         } catch (error) {
             console.error('Error updating user role:', error);
@@ -886,17 +872,11 @@ export const api = {
         }
     },
 
-    // Delete user from Firestore (doesn't delete auth user, just marks as deleted)
     deleteUser: async (userId) => {
         try {
-            const { db } = await import('../config/firebase.js');
-            const { doc, updateDoc } = await import('firebase/firestore');
-
-            await updateDoc(doc(db, 'users', userId), {
-                status: 'Deleted',
-                deletedAt: new Date().toISOString()
+            await fetchApi(`${USER_SERVICE_BASE}/api/v1/users/${userId}`, {
+                method: 'DELETE'
             });
-
             return { data: { success: true } };
         } catch (error) {
             console.error('Error deleting user:', error);
@@ -970,7 +950,7 @@ export const api = {
                 category = 'shifts';
 
                 // Fetch users to simulate shift information
-                const usersRes = await api.getFirebaseUsers();
+                const usersRes = await api.getUsers();
                 const users = usersRes.data || [];
                 const activeUsers = users.filter(u => u.status !== 'Deleted' && u.role !== 'Viewer');
 
@@ -981,7 +961,7 @@ export const api = {
             else if (lowerQuery.includes('user') || lowerQuery.includes('team') || lowerQuery.includes('staff') || lowerQuery.includes('who')) {
                 category = 'users';
 
-                const usersRes = await api.getFirebaseUsers();
+                const usersRes = await api.getUsers();
                 const users = usersRes.data || [];
                 const activeUsers = users.filter(u => u.status !== 'Deleted');
 

@@ -6,8 +6,6 @@ import MetricCard from '../components/Dashboard/MetricCard';
 import UserModal from '../components/Users/UserModal';
 import { useNotification } from '../context/NotificationContext';
 import api from '../api/client';
-import { auth } from '../config/firebase';
-import { onAuthStateChanged } from 'firebase/auth';
 import './Users.css';
 
 const Users = () => {
@@ -21,11 +19,8 @@ const Users = () => {
     const fetchUsers = async () => {
         try {
             setIsLoading(true);
-            // Fetch Firebase users from Firestore
-            const response = await api.getFirebaseUsers();
-            // Filter out deleted users
-            const activeUsers = response.data.filter(u => u.status !== 'Deleted');
-            setUsers(activeUsers);
+            const response = await api.getUsers();
+            setUsers(response.data || []);
         } catch (error) {
             console.error("Failed to fetch users", error);
             addNotification('Error', 'Failed to load users', 'error');
@@ -35,17 +30,8 @@ const Users = () => {
     };
 
     useEffect(() => {
-        // Get current user ID
-        const unsubscribe = onAuthStateChanged(auth, (user) => {
-            if (user) {
-                setCurrentUserId(user.uid);
-            }
-        });
-
-        return () => unsubscribe();
-    }, []);
-
-    useEffect(() => {
+        const user = JSON.parse(localStorage.getItem('factoryops_user') || '{}');
+        setCurrentUserId(user.id);
         fetchUsers();
     }, []);
 

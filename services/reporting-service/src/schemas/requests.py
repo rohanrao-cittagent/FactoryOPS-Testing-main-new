@@ -12,7 +12,7 @@ class DateRangeValidator(BaseModel):
 class ConsumptionReportRequest(DateRangeValidator):
     device_id: str
     report_name: str | None = None
-    tenant_id: str = "default"
+    tenant_id: str  # ✅ REQUIRED - no default value!
 
 
 class ComparisonReportRequest(BaseModel):
